@@ -132,3 +132,31 @@ test('private pair rules enforce verified identity, invite lifetime, two account
     expectStatus(await commit(owner.token, put(widgetPath, { payload: 'я'.repeat(380_000), revision: 3 }, true)), 403);
   });
 });
+
+test('username/password accounts can join without email verification and other logins cannot', { skip: !emulators }, async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const alias = login => `${login}-${suffix}@login.love-widget.invalid`;
+  const addresses = [alias('owner'), alias('partner'), alias('third'), `false-${suffix}@login.love-widget.invalid.example`];
+  const [owner, partner, third, lookalike] = await Promise.all(addresses.map(email => account(email, false)));
+  const pairId = owner.uid;
+  const pairPath = `pairs/${pairId}`;
+  const widgetPath = `${pairPath}/data/widget`;
+  const bare = { owner: owner.uid, partner: null, invite: null };
+  const payload = '{"version":1,"widget":{"names":["Автор","Партнёр"]}}';
+  expectStatus(await read(`members/${lookalike.uid}`, lookalike.token), 403);
+  expectStatus(await commit(owner.token,
+    put(pairPath, bare, false), put(`members/${owner.uid}`, { pairId }, false), put(widgetPath, { payload, revision: 1 }, false)), 200);
+  const link = code();
+  expectStatus(await commit(owner.token, put(pairPath, { ...bare, invite: link }, true),
+    put(`invites/${link}`, { pairId, email: addresses[1] }, false)), 200);
+  expectStatus(await read(`invites/${link}`, third.token), 403);
+  expectStatus(await read(widgetPath, partner.token), 403);
+  expectStatus(await read(`invites/${link}`, partner.token), 200);
+  const join = actor => commit(actor.token, put(pairPath, { ...bare, partner: actor.uid }, true),
+    put(`members/${actor.uid}`, { pairId }, false), remove(`invites/${link}`));
+  expectStatus(await join(third), 403);
+  expectStatus(await join(partner), 200);
+  expectStatus(await read(widgetPath, partner.token), 200);
+  expectStatus(await join(third), 403);
+  expectStatus(await read(widgetPath, third.token), 403);
+});

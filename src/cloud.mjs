@@ -1,14 +1,17 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js';
 import {
-  connectAuthEmulator, createUserWithEmailAndPassword, getAuth, onAuthStateChanged, sendEmailVerification,
-  sendPasswordResetEmail, signInWithEmailAndPassword, signOut,
+  connectAuthEmulator, createUserWithEmailAndPassword, getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
 import {
   connectFirestoreEmulator, doc, getDocFromServer, getFirestore, onSnapshot, runTransaction,
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
-import { cleanEmail, decodeWidget, encodeWidget, newInviteCode } from './sync.mjs';
+import { decodeWidget, encodeWidget, loginAddress, newInviteCode, signInAddress } from './sync.mjs?v=login-1';
 
 export function connectCloud({ config, emulator }) {
+  if (!document.getElementById('auth-login')) {
+    void import('./app.mjs?v=login-1');
+    throw new Error('Обнови страницу для входа по логину.');
+  }
   const app = initializeApp(config);
   const auth = getAuth(app);
   auth.languageCode = 'ru';
@@ -35,19 +38,9 @@ export function connectCloud({ config, emulator }) {
 
   return {
     observeAuth: callback => onAuthStateChanged(auth, callback),
-    login: (email, password) => signInWithEmailAndPassword(auth, cleanEmail(email), password),
+    login: (login, password) => signInWithEmailAndPassword(auth, signInAddress(login), password),
     logout: () => signOut(auth),
-    async register(email, password, url) {
-      const { user } = await createUserWithEmailAndPassword(auth, cleanEmail(email), password);
-      await sendEmailVerification(user, { url });
-    },
-    resendVerification: (user, url) => sendEmailVerification(user, { url }),
-    resetPassword: (email, url) => sendPasswordResetEmail(auth, cleanEmail(email), { url }),
-    async refreshUser(user) {
-      await user.reload();
-      await user.getIdToken(true);
-      return user;
-    },
+    register: (login, password) => createUserWithEmailAndPassword(auth, loginAddress(login), password),
 
     async getMember(uid) {
       const snapshot = await getDocFromServer(memberRef(uid));
@@ -64,8 +57,9 @@ export function connectCloud({ config, emulator }) {
         return uid;
       });
     },
-    issueInvite(pairId, value) {
-      const email = cleanEmail(value);
+    issueInvite(pairId, login) {
+      const email = loginAddress(login);
+      if (email === auth.currentUser?.email?.toLowerCase()) throw new Error('Укажи логин партнёра.');
       const code = newInviteCode();
       return runTransaction(db, async tx => {
         const pair = (await tx.get(pairRef(pairId))).data();

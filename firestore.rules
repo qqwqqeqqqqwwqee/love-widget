@@ -1,8 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function verified() {
-      return request.auth != null && request.auth.token.email_verified == true;
+    function activeAccount() {
+      return request.auth != null && request.auth.token.email is string
+        && (request.auth.token.email_verified == true
+          || (request.auth.token.firebase.sign_in_provider == 'password'
+            && request.auth.token.email.matches('^[a-z0-9][a-z0-9_-]{2,23}@login[.]love-widget[.]invalid$')));
     }
 
     function uid() { return request.auth.uid; }
@@ -14,7 +17,7 @@ service cloud.firestore {
 
     function validId(value) { return value is string && value.matches('^[A-Za-z0-9_-]{1,128}$'); }
     function validCode(value) { return value is string && value.matches('^[A-Za-z0-9_-]{22}$'); }
-    function emailMatches(invite) { return request.auth.token.email.lower() == invite.email; }
+    function recipientMatches(invite) { return request.auth.token.email.lower() == invite.email; }
 
     function belongsTo(pair) {
       return uid() == pair.owner || uid() == pair.partner;
@@ -39,7 +42,7 @@ service cloud.firestore {
 
     function matchesActiveInvite(pairId, code) {
       let invite = get(inviteDoc(code)).data;
-      return invite.pairId == pairId && emailMatches(invite);
+      return invite.pairId == pairId && recipientMatches(invite);
     }
 
     function acceptInvite(pairId, before, after) {
@@ -70,47 +73,47 @@ service cloud.firestore {
 
     function readInvite(code, invite) {
       let pair = get(pairDoc(invite.pairId)).data;
-      return pair.invite == code && pair.partner == null && (pair.owner == uid() || emailMatches(invite));
+      return pair.invite == code && pair.partner == null && (pair.owner == uid() || recipientMatches(invite));
     }
 
     function consumeInvite(code, invite) {
       let before = get(pairDoc(invite.pairId)).data;
       let after = getAfter(pairDoc(invite.pairId)).data;
       return before.invite == code && before.partner == null && after.invite != code
-        && (before.owner == uid() || (emailMatches(invite) && after.partner == uid()));
+        && (before.owner == uid() || (recipientMatches(invite) && after.partner == uid()));
     }
 
     match /members/{account} {
-      allow get: if verified() && uid() == account;
-      allow create: if verified() && uid() == account
+      allow get: if activeAccount() && uid() == account;
+      allow create: if activeAccount() && uid() == account
         && request.resource.data.keys().hasOnly(['pairId']) && validId(request.resource.data.pairId)
         && createMembership(request.resource.data);
     }
 
     match /pairs/{pairId} {
-      allow get: if verified() && belongsTo(resource.data);
-      allow create: if verified() && uid() == pairId
+      allow get: if activeAccount() && belongsTo(resource.data);
+      allow create: if activeAccount() && uid() == pairId
         && request.resource.data.keys().hasOnly(['owner', 'partner', 'invite'])
         && request.resource.data.owner == uid()
         && request.resource.data.partner == null && request.resource.data.invite == null
         && memberAfter(uid(), pairId) && getAfter(widgetDoc(pairId)).data.revision == 1;
-      allow update: if verified() && (replaceInvite(pairId, resource.data, request.resource.data)
+      allow update: if activeAccount() && (replaceInvite(pairId, resource.data, request.resource.data)
         || acceptInvite(pairId, resource.data, request.resource.data));
 
       match /data/widget {
-        allow get: if verified() && belongsTo(get(pairDoc(pairId)).data);
-        allow create: if verified() && !exists(pairDoc(pairId)) && getAfter(pairDoc(pairId)).data.owner == uid()
+        allow get: if activeAccount() && belongsTo(get(pairDoc(pairId)).data);
+        allow create: if activeAccount() && !exists(pairDoc(pairId)) && getAfter(pairDoc(pairId)).data.owner == uid()
           && validWidget(request.resource.data) && request.resource.data.revision == 1;
-        allow update: if verified() && get(pairDoc(pairId)).data.owner == uid()
+        allow update: if activeAccount() && get(pairDoc(pairId)).data.owner == uid()
           && validWidget(request.resource.data) && request.resource.data.revision == resource.data.revision + 1;
       }
     }
 
     match /invites/{code} {
-      allow get: if verified() && readInvite(code, resource.data);
-      allow create: if verified() && validCode(code) && validInvite(request.resource.data)
+      allow get: if activeAccount() && readInvite(code, resource.data);
+      allow create: if activeAccount() && validCode(code) && validInvite(request.resource.data)
         && createInvite(code, request.resource.data);
-      allow delete: if verified() && consumeInvite(code, resource.data);
+      allow delete: if activeAccount() && consumeInvite(code, resource.data);
     }
   }
 }

@@ -2,13 +2,34 @@ import { DRAFT_STORAGE_KEY, normalizeWidget } from './widget.mjs';
 
 export const MAX_WIDGET_BYTES = 720_000;
 const inviteFormat = /^[A-Za-z0-9_-]{22}$/;
+const loginFormat = /^[a-z0-9][a-z0-9_-]{2,23}$/;
+const loginSuffix = '@login.love-widget.invalid';
 
-export function cleanEmail(value) {
-  const email = value.trim().toLowerCase();
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw new Error('Проверь адрес электронной почты.');
+export function loginAddress(value) {
+  const login = value.trim().toLowerCase();
+  if (!loginFormat.test(login)) {
+    throw new Error('Логин — от 3 до 24 символов: латинские буквы, цифры, _ и -. Начни с буквы или цифры.');
   }
-  return email;
+  return login + loginSuffix;
+}
+
+export function loginName(address) {
+  const value = address?.toLowerCase() ?? '';
+  const login = value.endsWith(loginSuffix) ? value.slice(0, -loginSuffix.length) : '';
+  return loginFormat.test(login) ? login : null;
+}
+
+export function signInAddress(value) {
+  const identifier = value.trim().toLowerCase();
+  // Existing accounts still sign in to the same Firebase UID.
+  return identifier.includes('@') ? cleanEmail(identifier) : loginAddress(identifier);
+}
+
+// Also exported for cached clients from before the login form was changed.
+export function cleanEmail(value) {
+  const address = value.trim().toLowerCase();
+  if (address.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new Error('Логин введён неверно.');
+  return address;
 }
 
 export function newInviteCode() {
