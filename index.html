@@ -8,7 +8,7 @@
   <title>Виджет любви</title>
   <link rel="icon" href="./assets/heart.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./src/app.mjs"></script>
+  <script type="module" src="./src/login-app.mjs?v=login-1"></script>
 </head>
 <body>
   <svg class="symbols" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -29,18 +29,14 @@
       <h1 id="account-title">Загрузка…</h1>
       <p id="account-description" hidden></p>
       <form id="auth-form" class="form-stack" hidden>
-        <label>Почта<input type="email" id="auth-email" autocomplete="email" required maxlength="254"></label>
+        <label>Логин<input type="text" id="auth-login" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="login-hint" required></label>
+        <p class="field-hint" id="login-hint" hidden>3–24 символа: латинские буквы, цифры, _ и -. Начни с буквы или цифры.</p>
         <label>Пароль<input type="password" id="auth-password" autocomplete="current-password" required maxlength="128"></label>
         <button type="submit" class="button button-primary" id="auth-submit">Войти</button>
         <div class="auth-links">
           <button type="button" class="text-button" id="auth-switch">Создать аккаунт</button>
-          <button type="button" class="text-button" id="reset-password">Забыли пароль?</button>
         </div>
       </form>
-      <div id="verify-actions" class="form-stack" hidden>
-        <button type="button" class="button button-primary" id="verify-email">Почта подтверждена</button>
-        <button type="button" class="button button-outline" id="resend-verification">Отправить письмо ещё раз</button>
-      </div>
       <div id="create-actions" class="form-stack" hidden>
         <button type="button" class="button button-primary" id="create-widget">Создать виджет</button>
         <button type="button" class="button button-outline" id="import-legacy" hidden>Перенести старый виджет</button>
@@ -237,7 +233,7 @@
       <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></form>
     </div>
     <form id="invite-form" class="form-stack">
-      <label>Почта партнёра<input id="invite-email" type="email" required maxlength="254" autocomplete="off"></label>
+      <label>Логин партнёра<input id="invite-login" type="text" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <button type="submit" class="button button-primary" id="make-invite">Создать ссылку</button>
     </form>
     <div id="invite-link" hidden>
@@ -248,7 +244,7 @@
         <button type="button" class="button button-outline" id="revoke-invite">Отозвать</button>
       </div>
     </div>
-    <p class="field-hint" id="invite-status" role="status">Партнёр сможет вступить с указанной почтой.</p>
+    <p class="field-hint" id="invite-status" role="status">Партнёр сможет вступить с указанным логином. Отправь ссылку ему лично.</p>
   </dialog>
 </body>
 </html>
