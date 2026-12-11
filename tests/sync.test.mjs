@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { backendSettings } from '../src/firebase-config.mjs';
 import * as sync from '../src/sync.mjs';
-import { cleanEmail, decodeWidget, encodeWidget, inviteHref, newInviteCode, readInviteCode } from '../src/sync.mjs';
+import { decodeWidget, encodeWidget, inviteHref, newInviteCode, readInviteCode } from '../src/sync.mjs';
 import { createWidget } from '../src/widget.mjs';
 
 test('an invitation exposes only its random code and retains the repository path', () => {
@@ -17,10 +17,23 @@ test('an invitation exposes only its random code and retains the repository path
   assert.equal(readInviteCode(new URL('https://example.github.io/widget/?i=broken')), null);
 });
 
-test('invitations normalize the email the partner will verify', () => {
-  assert.equal(cleanEmail('  Partner+Two@EXAMPLE.COM '), 'partner+two@example.com');
-  assert.throws(() => cleanEmail('missing-at.example.com'));
-  assert.throws(() => cleanEmail('bad space@example.com'));
+test('a login uses one reserved Firebase identity regardless of surrounding spaces or case', () => {
+  assert.equal(sync.loginAddress(' Test_User '), 'test_user@login.love-widget.invalid');
+  assert.equal(sync.loginName('test_user@login.love-widget.invalid'), 'test_user');
+  assert.equal(sync.loginName('name@login.love-widget.invalid.example'), null);
+  assert.equal(sync.loginName('a@login.love-widget.invalid'), null);
+  const maximum = `test${'0'.repeat(20)}`;
+  assert.equal(sync.loginAddress(` ${maximum} `), `${maximum}@login.love-widget.invalid`);
+  assert.throws(() => sync.loginAddress(`${maximum}0`), /Логин/);
+  for (const bad of ['a', '-sasha', 'a b', 'sasha@example.com', 'name'.repeat(7)]) {
+    assert.throws(() => sync.loginAddress(bad), /Логин/);
+  }
+});
+
+test('sign-in keeps previous accounts while registration only accepts a login', () => {
+  assert.equal(sync.signInAddress('  Person@Example.com '), 'person@example.com');
+  assert.equal(sync.signInAddress(' SaSha-1 '), 'sasha-1@login.love-widget.invalid');
+  assert.throws(() => sync.signInAddress('not @ valid'), /Логин/);
 });
 
 test('a backup retains calendar instant, photo and custom settings', () => {
