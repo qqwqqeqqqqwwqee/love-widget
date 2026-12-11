@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f6f3">
+  <meta name="referrer" content="no-referrer">
+  <title>Виджет любви</title>
+  <link rel="icon" href="./assets/heart.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./src/app.mjs"></script>
+</head>
+<body>
+  <svg class="symbols" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-heart" viewBox="0 0 24 24"><path d="M20.7 5.8a5 5 0 0 0-7.1 0L12 7.4l-1.6-1.6a5 5 0 1 0-7.1 7.1l1.6 1.6L12 21l7.1-6.5 1.6-1.6a5 5 0 0 0 0-7.1Z"/></symbol>
+    <symbol id="icon-share" viewBox="0 0 24 24"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></symbol>
+    <symbol id="icon-tune" viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-calendar" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="15" rx="3"/><path d="M8 3v6m8-6v6M4 11h16m-12 4h.01m4 0h.01m4 0h.01m-8 3h.01m4 0h.01"/></symbol>
+    <symbol id="icon-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 5-6 4 4"/></symbol>
+    <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="icon-exit" viewBox="0 0 24 24"><path d="M13 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7m3-3 4-4-4-4m4 4H9"/></symbol>
+  </svg>
+
+  <main class="shell">
+    <section class="account-panel" id="account-panel" aria-labelledby="account-title">
+      <h1 id="account-title">Загрузка…</h1>
+      <p id="account-description" hidden></p>
+      <form id="auth-form" class="form-stack" hidden>
+        <label>Почта<input type="email" id="auth-email" autocomplete="email" required maxlength="254"></label>
+        <label>Пароль<input type="password" id="auth-password" autocomplete="current-password" required maxlength="128"></label>
+        <button type="submit" class="button button-primary" id="auth-submit">Войти</button>
+        <div class="auth-links">
+          <button type="button" class="text-button" id="auth-switch">Создать аккаунт</button>
+          <button type="button" class="text-button" id="reset-password">Забыли пароль?</button>
+        </div>
+      </form>
+      <div id="verify-actions" class="form-stack" hidden>
+        <button type="button" class="button button-primary" id="verify-email">Почта подтверждена</button>
+        <button type="button" class="button button-outline" id="resend-verification">Отправить письмо ещё раз</button>
+      </div>
+      <div id="create-actions" class="form-stack" hidden>
+        <button type="button" class="button button-primary" id="create-widget">Создать виджет</button>
+        <button type="button" class="button button-outline" id="import-legacy" hidden>Перенести старый виджет</button>
+      </div>
+      <div id="join-actions" class="form-stack" hidden>
+        <button type="button" class="button button-primary" id="join-widget">Вступить</button>
+        <button type="button" class="text-button" id="ignore-invite">Продолжить без приглашения</button>
+      </div>
+      <p class="field-message" id="account-notice" role="status" hidden></p>
+      <button type="button" class="text-button" id="switch-account" hidden>Выйти</button>
+      <button type="button" class="button button-outline" id="retry-account" hidden>Повторить</button>
+      <noscript><p>Включи JavaScript, чтобы открыть виджет.</p></noscript>
+    </section>
+
+    <div id="app-shell" hidden>
+      <header class="topbar" aria-label="Управление виджетом">
+        <span class="connection-label" id="connection-label" role="status"></span>
+        <div class="header-actions">
+          <button type="button" class="button button-quiet" id="invite-button" hidden>Пригласить</button>
+          <button type="button" class="icon-button" id="settings-button" aria-label="Настройки" aria-controls="editor" aria-expanded="false" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#icon-tune"/></svg>
+          </button>
+          <button type="button" class="icon-button" id="sign-out" aria-label="Выйти"><svg class="icon" aria-hidden="true"><use href="#icon-exit"/></svg></button>
+        </div>
+      </header>
+      <p class="notice" id="widget-notice" role="status" hidden></p>
+
+    <div class="workspace" id="workspace">
+      <section class="stage" id="stage" aria-label="Виджет пары">
+        <article class="widget" id="widget" aria-labelledby="couple-names">
+          <div class="widget-inner">
+            <p id="widget-title" class="widget-kicker" hidden></p>
+            <div class="portrait-row" id="portrait-row" aria-hidden="true">
+              <div class="portrait"><span id="initial-first">Т</span><img id="photo-first" alt="" hidden></div>
+              <span class="heart-divider"><svg class="icon" aria-hidden="true"><use href="#icon-heart"/></svg></span>
+              <div class="portrait portrait-second"><span id="initial-second">П</span><img id="photo-second" alt="" hidden></div>
+            </div>
+            <h2 class="couple-names" id="couple-names"><bdi id="name-first">Ты</bdi><span>и</span><bdi id="name-second">Партнёр</bdi></h2>
+            <p id="timer-empty" class="timer-empty">Укажи дату начала в настройках.</p>
+            <div class="timer-region" id="timer-region" hidden>
+              <p class="timer-caption">Вместе уже</p>
+              <div class="numbers" id="timer-numbers">
+                <div id="years-part"><strong id="years-value">0</strong><span id="years-label">лет</span></div>
+                <div id="months-part"><strong id="months-value">0</strong><span id="months-label">месяцев</span></div>
+                <div><strong id="days-value">0</strong><span id="days-label">дней</span></div>
+              </div>
+              <div class="timer-detail">
+                <span id="clock" class="clock">00:00:00</span><span id="since"></span>
+              </div>
+            </div>
+            <div class="anniversary" id="anniversary" hidden>
+              <div class="anniversary-top">
+                <span class="anniversary-icon"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"/></svg></span>
+                <div><strong id="anniversary-label">До годовщины</strong><span id="anniversary-date"></span></div>
+                <span class="anniversary-days" id="anniversary-days"></span>
+              </div>
+              <div class="anniversary-track" id="anniversary-progress" role="progressbar" aria-label="Прогресс до годовщины" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="anniversary-fill"></span></div>
+            </div>
+            <figure id="cover" class="cover" hidden>
+              <img id="photo-cover" alt="Общее фото" width="960" height="460" decoding="async">
+              <div id="cover-fallback" class="cover-fallback" hidden><svg class="icon" aria-hidden="true"><use href="#icon-photo"/></svg>Фото недоступно</div>
+            </figure>
+            <p class="widget-note" id="widget-note" hidden></p>
+          </div>
+        </article>
+      </section>
+
+      <aside class="editor" id="editor" aria-labelledby="editor-title" hidden>
+        <div class="editor-heading">
+          <h2 id="editor-title">Настройки</h2>
+          <button type="button" class="icon-button" id="close-editor" aria-label="Скрыть настройки"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Разделы настроек">
+          <button type="button" id="tab-couple" role="tab" aria-selected="true" aria-controls="panel-couple" data-tab="couple">Мы</button>
+          <button type="button" id="tab-style" role="tab" aria-selected="false" aria-controls="panel-style" tabindex="-1" data-tab="style">Стиль</button>
+          <button type="button" id="tab-blocks" role="tab" aria-selected="false" aria-controls="panel-blocks" tabindex="-1" data-tab="blocks">Блоки</button>
+        </div>
+
+        <div class="editor-panel" id="panel-couple" role="tabpanel" aria-labelledby="tab-couple">
+          <section class="editor-section" aria-labelledby="names-heading">
+            <h3 id="names-heading">Ваши имена</h3>
+            <div class="field-grid">
+              <label>Твоё имя<input id="input-first" type="text" maxlength="72" placeholder="Маша" autocomplete="off"></label>
+              <label>Имя партнёра<input id="input-second" type="text" maxlength="72" placeholder="Саша" autocomplete="off"></label>
+            </div>
+          </section>
+          <section class="editor-section" aria-labelledby="start-heading">
+            <h3 id="start-heading">С какого момента считать?</h3>
+            <fieldset class="segments">
+              <legend class="sr-only">Способ установки счётчика</legend>
+              <label><input type="radio" name="start-mode" value="date" checked><span>Выбрать дату</span></label>
+              <label><input type="radio" name="start-mode" value="duration"><span>Ввести время вместе</span></label>
+            </fieldset>
+            <div class="field-grid start-fields" id="date-fields">
+              <label>Дата начала<input id="start-date" type="date" min="1900-01-01" aria-describedby="start-error"></label>
+              <label>Время <small>необязательно</small><input id="start-time" type="time" aria-describedby="start-error"></label>
+            </div>
+            <form id="duration-form" class="start-fields" novalidate hidden>
+              <div class="field-grid field-grid-three">
+                <label>Дни<input id="duration-days" type="number" inputmode="numeric" min="0" step="1" placeholder="417" aria-describedby="start-error"></label>
+                <label>Часы<input id="duration-hours" type="number" inputmode="numeric" min="0" max="23" step="1" placeholder="0" aria-describedby="start-error"></label>
+                <label>Минуты<input id="duration-minutes" type="number" inputmode="numeric" min="0" max="59" step="1" placeholder="0" aria-describedby="start-error"></label>
+              </div>
+              <button type="submit" class="button button-outline">Применить длительность</button>
+            </form>
+            <p id="start-error" class="field-message" role="status" hidden></p>
+            <p id="start-hint" class="field-hint">Будем считать время с этого дня.</p>
+          </section>
+          <details class="photo-settings">
+            <summary><svg class="icon" aria-hidden="true"><use href="#icon-photo"/></svg><span><strong>Фотографии</strong><small>Два аватара и обложка</small></span><span class="details-arrow" aria-hidden="true">›</span></summary>
+            <div id="photo-slots" class="photo-slots"></div>
+          </details>
+        </div>
+
+        <div class="editor-panel" id="panel-style" role="tabpanel" aria-labelledby="tab-style" hidden>
+          <section class="editor-section" aria-labelledby="themes-heading">
+            <h3 id="themes-heading">Готовые темы</h3>
+            <div id="theme-list" class="themes"></div>
+          </section>
+          <section class="editor-section" aria-labelledby="colors-heading">
+            <h3 id="colors-heading">Свои цвета</h3>
+            <div class="field-grid color-grid">
+              <label><input type="color" data-color="background" value="#f1e1e2"><span>Фон</span></label>
+              <label><input type="color" data-color="surface" value="#fffaf6"><span>Карточка</span></label>
+              <label><input type="color" data-color="ink" value="#472a36"><span>Текст</span></label>
+              <label><input type="color" data-color="accent" value="#a43f5c"><span>Акцент</span></label>
+            </div>
+          </section>
+          <section class="editor-section" aria-labelledby="appearance-heading">
+            <h3 id="appearance-heading">Вид карточки</h3>
+            <div class="field-grid">
+              <label>Шрифт<select id="style-font"><option value="serif">Классический</option><option value="sans">Современный</option><option value="mono">Моноширинный</option></select></label>
+              <label>Аватары<select id="style-shape"><option value="circle">Круглые</option><option value="soft">Скруглённые</option><option value="tile">Квадратные</option></select></label>
+              <label>Плотность<select id="style-density"><option value="airy">Свободная</option><option value="compact">Компактная</option></select></label>
+              <label>Кадр обложки<select id="cover-position"><option value="center">По центру</option><option value="top">Сверху</option><option value="bottom">Снизу</option></select></label>
+            </div>
+          </section>
+        </div>
+
+        <div class="editor-panel" id="panel-blocks" role="tabpanel" aria-labelledby="tab-blocks" hidden>
+          <section class="editor-section" aria-labelledby="timer-heading">
+            <h3 id="timer-heading">Как показывать время</h3>
+            <div class="field-grid">
+              <label class="field-wide">Формат<select id="timer-format"><option value="calendar">Годы, месяцы и дни</option><option value="days">Общее число дней</option></select></label>
+              <label class="field-wide">Часы<select id="timer-clock"><option value="seconds">Часы, минуты и секунды</option><option value="minutes">Часы и минуты</option><option value="none">Скрыть часы</option></select></label>
+            </div>
+          </section>
+          <section class="editor-section" aria-labelledby="visibility-heading">
+            <h3 id="visibility-heading">Показывать на виджете</h3>
+            <div class="switches">
+              <label><span>Аватары</span><input type="checkbox" data-block="avatars" checked></label>
+              <label><span>До годовщины</span><input type="checkbox" data-block="anniversary" checked></label>
+              <label><span>Общее фото</span><input type="checkbox" data-block="cover" checked></label>
+              <label><span>Подпись</span><input type="checkbox" data-block="note" checked></label>
+            </div>
+          </section>
+          <section class="editor-section" aria-labelledby="text-heading">
+            <h3 id="text-heading">Ваши слова</h3>
+            <div class="field-grid">
+              <label class="field-wide">Заголовок<input id="input-title" type="text" maxlength="88" placeholder="Наша история"></label>
+              <label class="field-wide">Подпись<textarea id="input-note" rows="2" maxlength="280" placeholder="Например: мой любимый человек"></textarea></label>
+            </div>
+          </section>
+        </div>
+        <details class="backup-tools">
+          <summary>Резервная копия</summary>
+          <div class="backup-buttons"><button type="button" class="button button-outline" id="download-backup">Скачать</button><label class="file-action button button-outline">Загрузить<input id="backup-input" type="file" accept="application/json,.json" aria-label="Загрузить резервную копию"></label></div>
+        </details>
+        <div class="editor-footer">
+          <p id="save-status" class="field-hint" role="status"></p>
+          <button type="button" class="button button-outline" id="to-preview">Предпросмотр</button>
+          <button type="button" class="button button-primary" id="save-widget">Сохранить</button>
+        </div>
+      </aside>
+    </div>
+    </div>
+  </main>
+
+  <template id="photo-slot-template">
+    <div class="photo-slot">
+      <span class="photo-thumb" aria-hidden="true"><svg class="icon"><use href="#icon-photo"/></svg><img alt="" hidden></span>
+      <div class="photo-slot-main">
+        <strong data-photo-title></strong>
+        <div class="photo-actions"><label class="file-action"><span data-upload-label>Загрузить</span><input type="file" accept="image/*"></label><button class="text-button" type="button" data-remove hidden>Убрать</button></div>
+        <details class="photo-url"><summary>Указать ссылку</summary><form novalidate><label><span class="sr-only">Ссылка на фото</span><input type="url" placeholder="https://…" maxlength="1200"></label><button type="submit" class="text-button">Применить</button></form><p class="field-hint">Сохранится только адрес. Чтобы сохранить сам снимок, загрузи его файлом.</p></details>
+        <span class="field-message" data-photo-message role="status" hidden></span>
+      </div>
+    </div>
+  </template>
+
+  <dialog class="share-dialog" id="invite-dialog" aria-labelledby="invite-title">
+    <div class="share-heading">
+      <h2 id="invite-title">Пригласить партнёра</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></form>
+    </div>
+    <form id="invite-form" class="form-stack">
+      <label>Почта партнёра<input id="invite-email" type="email" required maxlength="254" autocomplete="off"></label>
+      <button type="submit" class="button button-primary" id="make-invite">Создать ссылку</button>
+    </form>
+    <div id="invite-link" hidden>
+      <label class="share-link-label" for="share-url">Ссылка-приглашение</label>
+      <input id="share-url" type="text" readonly dir="ltr" spellcheck="false">
+      <div class="share-actions">
+        <button type="button" class="button button-primary" id="copy-share"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg>Скопировать</button>
+        <button type="button" class="button button-outline" id="revoke-invite">Отозвать</button>
+      </div>
+    </div>
+    <p class="field-hint" id="invite-status" role="status">Партнёр сможет вступить с указанной почтой.</p>
+  </dialog>
+</body>
+</html>

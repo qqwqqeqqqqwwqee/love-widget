@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+const project = 'demo-love-widget';
+const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
+const local = /^(?:localhost|127\.0\.0\.1):\d{1,5}$/;
+const emulators = local.test(authHost ?? '') && local.test(firestoreHost ?? '');
+const path = `projects/${project}/databases/(default)/documents`;
+const passphrase = 'Local-test-only-159!';
+
+async function rest(url, { token, body } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body) headers['Content-Type'] = 'application/json';
+  const response = await fetch(url, { headers, method: body ? 'POST' : 'GET', body: body && JSON.stringify(body) });
+  return { status: response.status, data: await response.json() };
+}
+
+async function auth(action, body) {
+  const result = await rest(`http://${authHost}/identitytoolkit.googleapis.com/v1/accounts:${action}?key=demo`, { body });
+  assert.equal(result.status, 200, result.data.error?.message);
+  return result.data;
+}
+
+async function account(email, verified = true) {
+  let session = await auth('signUp', { email, password: passphrase, returnSecureToken: true });
+  if (verified) {
+    await auth('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: session.idToken });
+    const { data } = await rest(`http://${authHost}/emulator/v1/projects/${project}/oobCodes`);
+    const code = data.oobCodes.find(item => item.email === email && item.requestType === 'VERIFY_EMAIL');
+    assert.ok(code, 'email verification code from the Auth emulator');
+    await auth('update', { oobCode: code.oobCode });
+    session = await auth('signInWithPassword', { email, password: passphrase, returnSecureToken: true });
+  }
+  return { uid: session.localId, token: session.idToken };
+}
+
+function fields(values) {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => {
+    if (value === null) return [key, { nullValue: null }];
+    if (typeof value === 'number') return [key, { integerValue: String(value) }];
+    return [key, { stringValue: value }];
+  }));
+}
+
+function put(location, values, exists) {
+  const write = { update: { name: `${path}/${location}`, fields: fields(values) } };
+  if (exists !== undefined) write.currentDocument = { exists };
+  return write;
+}
+
+function remove(location) {
+  return { delete: `${path}/${location}` };
+}
+
+const read = (location, token) => rest(`http://${firestoreHost}/v1/${path}/${location}`, { token });
+const commit = (token, ...writes) => rest(`http://${firestoreHost}/v1/${path}:commit`, { token, body: { writes } });
+
+function expectStatus(result, status) {
+  assert.equal(result.status, status, result.data.error?.message);
+}
+
+function code() {
+  return randomUUID().replaceAll('-', '').slice(0, 22);
+}
+
+test('private pair rules enforce verified identity, invite lifetime, two accounts and saved revisions', { skip: !emulators }, async (t) => {
+  const id = randomUUID().slice(0, 8);
+  const emails = ['owner', 'partner', 'stranger', 'unverified'].map(role => `${role}-${id}@example.test`);
+  const [owner, partner, stranger, unverified] = await Promise.all(emails.map((email, i) => account(email, i !== 3)));
+  const pairId = owner.uid;
+  const pairPath = `pairs/${pairId}`;
+  const widgetPath = `${pairPath}/data/widget`;
+  const original = { owner: pairId, partner: null, invite: null };
+  const payload = '{"version":1,"widget":{"names":["Аня","Женя"]}}';
+
+  await t.test('creating a pair requires verified identity and commits its membership and first widget together', async () => {
+    expectStatus(await commit(unverified.token, put(`pairs/${unverified.uid}`, { ...original, owner: unverified.uid })), 403);
+    expectStatus(await commit(owner.token, put(pairPath, original, false)), 403);
+    expectStatus(await commit(owner.token,
+      put(pairPath, original, false), put(`members/${pairId}`, { pairId }, false), put(widgetPath, { payload, revision: 1 }, false)), 200);
+  });
+
+  let active;
+  await t.test('only the verified intended account can read an active invite; the invite reveals no widget', async () => {
+    const initial = code();
+    expectStatus(await commit(owner.token, put(pairPath, { ...original, invite: initial }, true)), 403);
+    expectStatus(await commit(owner.token,
+      put(pairPath, { ...original, invite: initial }, true), put(`invites/${initial}`, { pairId, email: emails[1] }, false)), 200);
+    for (const token of [undefined, stranger.token, unverified.token]) {
+      expectStatus(await read(`invites/${initial}`, token), 403);
+      expectStatus(await read(widgetPath, token), 403);
+    }
+    expectStatus(await read(`invites/${initial}`, partner.token), 200);
+    expectStatus(await read(widgetPath, partner.token), 403);
+    expectStatus(await read('pairs', partner.token), 403);
+    active = code();
+    expectStatus(await commit(owner.token,
+      put(pairPath, { ...original, invite: active }, true), put(`invites/${active}`, { pairId, email: emails[1] }, false),
+      remove(`invites/${initial}`)), 200);
+    expectStatus(await read(`invites/${initial}`, partner.token), 403);
+  });
+
+  await t.test('joining consumes the invite exactly once and cannot exceed a pair', async () => {
+    const join = (account) => commit(account.token,
+      put(pairPath, { ...original, partner: account.uid }, true), put(`members/${account.uid}`, { pairId }, false),
+      remove(`invites/${active}`));
+    expectStatus(await join(stranger), 403);
+    expectStatus(await commit(owner.token, put(pairPath, { ...original, partner: stranger.uid }, true)), 403);
+    const results = await Promise.all([join(partner), join(partner)]);
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 403]);
+    expectStatus(await read(widgetPath, partner.token), 200);
+    expectStatus(await read(`invites/${active}`, partner.token), 403);
+    expectStatus(await read(widgetPath, stranger.token), 403);
+    const next = code();
+    expectStatus(await commit(owner.token, put(pairPath, { owner: pairId, partner: partner.uid, invite: next }, true),
+      put(`invites/${next}`, { pairId, email: emails[2] }, false)), 403);
+    expectStatus(await commit(partner.token, put(`members/${partner.uid}`, { pairId: partner.uid }, true)), 403);
+  });
+
+  await t.test('the owner can save exactly the next version and the partner sees it read-only', async () => {
+    const next = { payload: payload.replace('Аня', 'Анна'), revision: 2 };
+    expectStatus(await commit(partner.token, put(widgetPath, next, true)), 403);
+    expectStatus(await commit(owner.token, put(widgetPath, next, true)), 200);
+    expectStatus(await commit(owner.token, put(widgetPath, { payload, revision: 2 }, true)), 403);
+    const copy = await read(widgetPath, partner.token);
+    expectStatus(copy, 200);
+    assert.equal(copy.data.fields.payload.stringValue, next.payload);
+    assert.equal(copy.data.fields.revision.integerValue, '2');
+    expectStatus(await commit(owner.token, put(widgetPath, { payload: 'я'.repeat(380_000), revision: 3 }, true)), 403);
+  });
+});
