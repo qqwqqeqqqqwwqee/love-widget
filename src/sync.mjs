@@ -61,6 +61,33 @@ export function privateWidget(value) {
   return widget;
 }
 
+// Merge each independent field against the version actually opened in the editor.
+// A date and its calendar zone must travel together. Never mix two theme presets.
+export function mergeWidget(base, local, remote) {
+  const conflicts = [];
+  const widget = structuredClone(remote);
+  const groups = [['start', 'zone'], ['theme', 'colors']];
+  for (const keys of groups) {
+    const differs = (a, b) => keys.some(key => !sameSettings(a[key], b[key]));
+    if (!differs(base, local)) continue;
+    if (differs(base, remote) && differs(local, remote)) conflicts.push(keys[0]);
+    for (const key of keys) widget[key] = structuredClone(local[key]);
+  }
+  function mergeFields(before, mine, theirs, target, prefix = '') {
+    for (const key of Object.keys(before)) {
+      if (!prefix && groups.some(group => group.includes(key))) continue;
+      if (before[key] && typeof before[key] === 'object') {
+        mergeFields(before[key], mine[key], theirs[key], target[key], `${prefix}${key}.`);
+      } else if (mine[key] !== before[key]) {
+        if (theirs[key] !== before[key] && theirs[key] !== mine[key]) conflicts.push(prefix + key);
+        target[key] = mine[key];
+      }
+    }
+  }
+  mergeFields(base, local, remote, widget);
+  return { widget, conflicts };
+}
+
 export function readBrowserDraft(storage, uid) {
   try {
     const raw = storage.getItem(DRAFT_STORAGE_KEY);

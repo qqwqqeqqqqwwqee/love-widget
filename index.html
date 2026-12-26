@@ -3,12 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f6f3">
+  <meta name="theme-color" content="#f8f5f1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Для двоих">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
   <meta name="referrer" content="no-referrer">
   <title>Виджет любви</title>
   <link rel="icon" href="./assets/heart.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./src/login-app.mjs?v=login-1"></script>
+  <link rel="stylesheet" href="./styles.css?v=shared-1">
+  <script type="module" src="./src/login-app.mjs?v=shared-1"></script>
+  <script type="module" src="./src/install.mjs"></script>
 </head>
 <body>
   <svg class="symbols" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -22,16 +27,29 @@
     <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
     <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="icon-exit" viewBox="0 0 24 24"><path d="M13 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7m3-3 4-4-4-4m4 4H9"/></symbol>
+    <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="icon-edit" viewBox="0 0 24 24"><path d="M4 16L16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4"/></symbol>
+    <symbol id="icon-install" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
   </svg>
 
   <main class="shell">
     <section class="account-panel" id="account-panel" aria-labelledby="account-title">
+      <img src="./assets/heart.svg" class="account-mark" alt="" width="50" height="50">
       <h1 id="account-title">Загрузка…</h1>
       <p id="account-description" hidden></p>
-      <form id="auth-form" class="form-stack" hidden>
-        <label>Логин<input type="text" id="auth-login" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="login-hint" required></label>
-        <p class="field-hint" id="login-hint" hidden>3–24 символа: латинские буквы, цифры, _ и -. Начни с буквы или цифры.</p>
-        <label>Пароль<input type="password" id="auth-password" autocomplete="current-password" required maxlength="128"></label>
+      <form id="auth-form" class="form-stack" novalidate hidden>
+        <label>Логин<input type="text" id="auth-login" name="username" placeholder="Например, sasha_25" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="login-hint" required></label>
+        <p class="field-hint" id="login-hint" hidden>От 3 до 24 знаков. Подойдут латинские буквы, цифры, дефис и нижнее подчёркивание. Начни с буквы или цифры.</p>
+        <div class="password-field">
+          <label for="auth-password">Пароль</label>
+          <div class="password-entry">
+            <input type="password" id="auth-password" name="password" autocomplete="current-password" aria-describedby="password-hint" required maxlength="128">
+            <button type="button" id="toggle-password" aria-label="Показать пароль" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-eye"/></svg></button>
+          </div>
+        </div>
+        <p class="field-hint" id="password-hint" hidden>Минимум 10 символов. Сохрани пароль в надёжном месте, восстановить его по почте нельзя.</p>
+        <label id="confirm-field" hidden>Повтори пароль<input type="password" id="confirm-password" autocomplete="new-password" maxlength="128"></label>
         <button type="submit" class="button button-primary" id="auth-submit">Войти</button>
         <div class="auth-links">
           <button type="button" class="text-button" id="auth-switch">Создать аккаунт</button>
@@ -56,12 +74,19 @@
         <span class="connection-label" id="connection-label" role="status"></span>
         <div class="header-actions">
           <button type="button" class="button button-quiet" id="invite-button" hidden>Пригласить</button>
-          <button type="button" class="icon-button" id="settings-button" aria-label="Настройки" aria-controls="editor" aria-expanded="false" hidden>
+          <button type="button" class="icon-button" id="settings-button" title="Настройки" aria-label="Настройки" aria-controls="editor" aria-expanded="false" hidden>
             <svg class="icon" aria-hidden="true"><use href="#icon-tune"/></svg>
           </button>
-          <button type="button" class="icon-button" id="sign-out" aria-label="Выйти"><svg class="icon" aria-hidden="true"><use href="#icon-exit"/></svg></button>
+          <button type="button" class="icon-button" id="sign-out" title="Выйти" aria-label="Выйти"><svg class="icon" aria-hidden="true"><use href="#icon-exit"/></svg></button>
         </div>
       </header>
+      <div class="notice" id="invite-warning" hidden>
+        <p>У этого аккаунта уже есть виджет. Для приглашения можно выбрать другой логин.</p>
+        <div class="share-actions">
+          <button class="text-button" id="change-login" type="button">Сменить аккаунт</button>
+          <button class="text-button" id="dismiss-invite" type="button">Остаться здесь</button>
+        </div>
+      </div>
       <p class="notice" id="widget-notice" role="status" hidden></p>
 
     <div class="workspace" id="workspace">
@@ -94,6 +119,7 @@
                 <span class="anniversary-days" id="anniversary-days"></span>
               </div>
               <div class="anniversary-track" id="anniversary-progress" role="progressbar" aria-label="Прогресс до годовщины" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="anniversary-fill"></span></div>
+              <button type="button" class="text-button" id="add-anniversary" hidden>Добавить в историю</button>
             </div>
             <figure id="cover" class="cover" hidden>
               <img id="photo-cover" alt="Общее фото" width="960" height="460" decoding="async">
@@ -102,6 +128,22 @@
             <p class="widget-note" id="widget-note" hidden></p>
           </div>
         </article>
+        <button class="button button-outline" id="back-editor" type="button" hidden>Вернуться в настройки</button>
+        <section id="timeline" class="timeline" aria-labelledby="timeline-title" hidden>
+          <div class="timeline-heading">
+            <h2 id="timeline-title">Наша история</h2>
+            <button class="button" id="add-moment" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Событие</button>
+          </div>
+          <div class="moment-filters" role="group" aria-label="События">
+            <button type="button" data-filter="all" aria-pressed="true">Все</button>
+            <button type="button" data-filter="memories" aria-pressed="false">Воспоминания</button>
+            <button type="button" data-filter="plans" aria-pressed="false">Планы</button>
+            <button type="button" data-filter="hearts" aria-pressed="false" aria-label="С сердечком" title="С сердечком"><svg class="icon" aria-hidden="true"><use href="#icon-heart"/></svg></button>
+          </div>
+          <p id="timeline-status" role="status"></p>
+          <div id="moment-list"></div>
+          <button type="button" id="more-moments" class="text-button" hidden>Показать ещё</button>
+        </section>
       </section>
 
       <aside class="editor" id="editor" aria-labelledby="editor-title" hidden>
@@ -119,8 +161,8 @@
           <section class="editor-section" aria-labelledby="names-heading">
             <h3 id="names-heading">Ваши имена</h3>
             <div class="field-grid">
-              <label>Твоё имя<input id="input-first" type="text" maxlength="72" placeholder="Маша" autocomplete="off"></label>
-              <label>Имя партнёра<input id="input-second" type="text" maxlength="72" placeholder="Саша" autocomplete="off"></label>
+              <label>Первое имя<input id="input-first" type="text" maxlength="72" placeholder="Маша" autocomplete="off"></label>
+              <label>Второе имя<input id="input-second" type="text" maxlength="72" placeholder="Саша" autocomplete="off"></label>
             </div>
           </section>
           <section class="editor-section" aria-labelledby="start-heading">
@@ -197,23 +239,73 @@
             <h3 id="text-heading">Ваши слова</h3>
             <div class="field-grid">
               <label class="field-wide">Заголовок<input id="input-title" type="text" maxlength="88" placeholder="Наша история"></label>
-              <label class="field-wide">Подпись<textarea id="input-note" rows="2" maxlength="280" placeholder="Например: мой любимый человек"></textarea></label>
+              <label class="field-wide">Подпись<textarea id="input-note" rows="2" maxlength="280" aria-describedby="note-count" placeholder="Мой любимый человек"></textarea></label>
+              <span class="field-hint field-wide" id="note-count">0 / 140</span>
             </div>
           </section>
         </div>
         <details class="backup-tools">
           <summary>Резервная копия</summary>
+          <p class="field-hint">В копию входят настройки и загруженные фото. История событий хранится отдельно.</p>
           <div class="backup-buttons"><button type="button" class="button button-outline" id="download-backup">Скачать</button><label class="file-action button button-outline">Загрузить<input id="backup-input" type="file" accept="application/json,.json" aria-label="Загрузить резервную копию"></label></div>
         </details>
+        <div id="editor-conflict" role="alert" hidden>
+          <strong>Вы изменили одни и те же поля</strong>
+          <p id="conflict-fields"></p>
+          <p>Выбери версию этих полей. Остальные правки объединим.</p>
+          <div class="share-actions">
+            <button type="button" class="button button-outline" id="accept-remote">Взять из облака</button>
+            <button type="button" class="button button-outline" id="keep-local">Оставить мои</button>
+          </div>
+        </div>
         <div class="editor-footer">
           <p id="save-status" class="field-hint" role="status"></p>
+          <button type="button" class="text-button" id="reset-changes">Сбросить правки</button>
           <button type="button" class="button button-outline" id="to-preview">Предпросмотр</button>
           <button type="button" class="button button-primary" id="save-widget">Сохранить</button>
         </div>
       </aside>
     </div>
     </div>
+    <div class="install-area"><button type="button" class="text-button" id="install-button" hidden><svg class="icon" aria-hidden="true"><use href="#icon-install"/></svg>На главный экран</button></div>
   </main>
+
+  <dialog class="share-dialog" id="install-dialog" aria-labelledby="install-title">
+    <div class="share-heading">
+      <h2 id="install-title">На главный экран</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></form>
+    </div>
+    <p>Открывай виджет с иконки. Для входа и синхронизации нужен интернет.</p>
+    <button type="button" class="button button-primary" id="install-now" hidden>Установить</button>
+    <p><strong>iPhone и iPad</strong><br>В Safari нажми «Поделиться», затем «На экран Домой» и «Добавить».</p>
+    <p><strong>Android</strong><br>В меню Chrome выбери «Добавить на главный экран» или «Установить приложение».</p>
+    <p><strong>Компьютер</strong><br>В Chrome или Edge нажми значок установки в адресной строке, если он доступен.</p>
+  </dialog>
+
+  <dialog class="share-dialog" id="moment-dialog" aria-labelledby="moment-heading">
+    <div class="share-heading">
+      <h2 id="moment-heading">Новое событие</h2>
+      <button class="icon-button" type="button" id="close-moment" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </div>
+    <form id="moment-form" class="form-stack" novalidate>
+      <label>Название<input id="moment-title" name="title" maxlength="80" autofocus required placeholder="Первое свидание"></label>
+      <label>Дата<input id="moment-date" name="date" type="date" min="1900-01-01" max="9999-12-31" required></label>
+      <p class="field-hint">Будущие даты появятся в планах.</p>
+      <label>Заметка<textarea rows="3" name="note" id="moment-note" maxlength="500" placeholder="Что хочется запомнить?"></textarea></label>
+      <p id="moment-error" role="alert" class="field-message"></p>
+      <div class="share-actions"><button class="text-button" id="delete-moment" type="button" hidden>Удалить</button><button type="submit" class="button button-primary" id="save-moment">Сохранить</button></div>
+    </form>
+  </dialog>
+
+  <template id="moment-template">
+    <article class="moment">
+      <div class="moment-copy"><time></time><h3 dir="auto"></h3><p dir="auto"></p><small></small></div>
+      <div class="moment-actions">
+        <button type="button" data-edit aria-label="Изменить событие" title="Изменить событие"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button>
+        <button type="button" data-heart aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-heart"/></svg><span></span></button>
+      </div>
+    </article>
+  </template>
 
   <template id="photo-slot-template">
     <div class="photo-slot">

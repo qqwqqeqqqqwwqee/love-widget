@@ -40,6 +40,7 @@ async function account(email, verified = true) {
 function fields(values) {
   return Object.fromEntries(Object.entries(values).map(([key, value]) => {
     if (value === null) return [key, { nullValue: null }];
+    if (typeof value === 'boolean') return [key, { booleanValue: value }];
     if (typeof value === 'number') return [key, { integerValue: String(value) }];
     return [key, { stringValue: value }];
   }));
@@ -120,16 +121,60 @@ test('private pair rules enforce verified identity, invite lifetime, two account
     expectStatus(await commit(partner.token, put(`members/${partner.uid}`, { pairId: partner.uid }, true)), 403);
   });
 
-  await t.test('the owner can save exactly the next version and the partner sees it read-only', async () => {
+  await t.test('both members can save exactly the next revision, with only one winner per revision', async () => {
     const next = { payload: payload.replace('Аня', 'Анна'), revision: 2 };
-    expectStatus(await commit(partner.token, put(widgetPath, next, true)), 403);
-    expectStatus(await commit(owner.token, put(widgetPath, next, true)), 200);
-    expectStatus(await commit(owner.token, put(widgetPath, { payload, revision: 2 }, true)), 403);
-    const copy = await read(widgetPath, partner.token);
+    expectStatus(await commit(stranger.token, put(widgetPath, next, true)), 403);
+    expectStatus(await commit(partner.token, put(widgetPath, next, true)), 200);
+    const copy = await read(widgetPath, owner.token);
     expectStatus(copy, 200);
     assert.equal(copy.data.fields.payload.stringValue, next.payload);
     assert.equal(copy.data.fields.revision.integerValue, '2');
+    expectStatus(await commit(owner.token, put(widgetPath, { payload, revision: 2 }, true)), 403);
     expectStatus(await commit(owner.token, put(widgetPath, { payload: 'я'.repeat(380_000), revision: 3 }, true)), 403);
+    expectStatus(await commit(owner.token, put(widgetPath, { payload, revision: 3 }, true)), 200);
+    const writes = await Promise.all([owner, partner].map(actor => commit(actor.token, put(widgetPath, { payload, revision: 4 }, true))));
+    assert.deepEqual(writes.map(result => result.status).sort(), [200, 403]);
+    expectStatus(await commit(partner.token, remove(widgetPath)), 403);
+    expectStatus(await commit(partner.token, put(pairPath, { owner: partner.uid, partner: owner.uid, invite: null }, true)), 403);
+  });
+
+  const feed = `${pairPath}/moments`;
+  const row = `${feed}/first`;
+  const entry = { author: partner.uid, date: '2024-02-29', title: 'Первый снег', note: '', ownerHeart: false, partnerHeart: false, revision: 1 };
+  await t.test('each member can add and read events, with no third-party or anonymous access', async () => {
+    expectStatus(await commit(partner.token, put(row, entry, false)), 200);
+    expectStatus(await commit(owner.token, put(`${feed}/second`, {...entry, author: owner.uid}, false)), 200);
+    for (const actor of [partner, owner]) {
+      expectStatus(await read(row, actor.token), 200);
+      expectStatus(await read(feed, actor.token), 200);
+    }
+    for (const token of [undefined, stranger.token, unverified.token]) {
+      expectStatus(await read(row, token), 403);
+      expectStatus(await read(feed, token), 403);
+      expectStatus(await commit(token, put(`${feed}/third`, { ...entry, author: stranger.uid }, false)), 403);
+      expectStatus(await commit(token, remove(row)), 403);
+    }
+  });
+  await t.test('event fields are validated and initial reactions are empty', async () => {
+    for (const bad of [{ author: owner.uid }, {date:'2025-02-29'}, {date:'2020-13-12'}, {title:'   '}, {title:'a'.repeat(81)}, {note:'a'.repeat(501)}, {ownerHeart:true}, {extra:'value'}, {revision:2}]) {
+      expectStatus(await commit(partner.token, put(`${feed}/other`, {...entry,...bad}, false)), 403);
+    }
+  });
+  await t.test('only the author changes or removes text and each person controls their own heart', async () => {
+    const liked = { ...entry, ownerHeart: true };
+    const both = { ...liked, partnerHeart: true };
+    expectStatus(await commit(partner.token, put(row, liked, true)), 403);
+    expectStatus(await commit(owner.token, put(row, liked, true)), 200);
+    expectStatus(await commit(owner.token, put(row, both, true)), 403);
+    expectStatus(await commit(partner.token, put(row, both, true)), 200);
+    const updated = { ...both, revision: 2, title: 'Снегопад' };
+    expectStatus(await commit(owner.token, put(row, updated, true)), 403);
+    expectStatus(await commit(partner.token, put(row, { ...updated, ownerHeart: false }, true)), 403);
+    expectStatus(await commit(partner.token, put(row, { ...updated, author: owner.uid }, true)), 403);
+    expectStatus(await commit(partner.token, put(row, updated, true)), 200);
+    expectStatus(await commit(partner.token, put(row, { ...updated, title: 'Другое' }, true)), 403);
+    expectStatus(await commit(owner.token, remove(row)), 403);
+    expectStatus(await commit(partner.token, remove(row)), 200);
   });
 });
 

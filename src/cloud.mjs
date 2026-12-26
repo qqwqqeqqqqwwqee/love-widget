@@ -3,9 +3,10 @@ import {
   connectAuthEmulator, createUserWithEmailAndPassword, getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js';
 import {
-  connectFirestoreEmulator, doc, getDocFromServer, getFirestore, onSnapshot, runTransaction,
+  collection, connectFirestoreEmulator, doc, getDocFromServer, getFirestore, increment, onSnapshot, runTransaction,
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js';
-import { decodeWidget, encodeWidget, loginAddress, newInviteCode, signInAddress } from './sync.mjs?v=login-1';
+import { decodeWidget, encodeWidget, loginAddress, mergeWidget, newInviteCode, signInAddress } from './sync.mjs?v=shared-1';
+import { momentFields } from './moments.mjs';
 
 export function connectCloud({ config, emulator }) {
   if (!document.getElementById('auth-login')) {
@@ -24,6 +25,12 @@ export function connectCloud({ config, emulator }) {
   const pairRef = pairId => doc(db, 'pairs', pairId);
   const widgetRef = pairId => doc(db, 'pairs', pairId, 'data', 'widget');
   const inviteRef = code => doc(db, 'invites', code);
+  const moments = pairId => collection(db, 'pairs', pairId, 'moments');
+
+  function write(operation) {
+    if (!navigator.onLine) throw new Error('Нет подключения. Повтори сохранение, когда появится интернет.');
+    return runTransaction(db, operation);
+  }
 
   function record(ref, next, onError, transform = data => data) {
     return onSnapshot(ref, snapshot => {
@@ -48,7 +55,7 @@ export function connectCloud({ config, emulator }) {
     },
     createPair(uid, widget) {
       const payload = encodeWidget(widget);
-      return runTransaction(db, async tx => {
+      return write(async tx => {
         const membership = await tx.get(memberRef(uid));
         if (membership.exists()) throw new Error('У аккаунта уже есть виджет. Если нужно, скачай копию черновика и открой сайт заново.');
         tx.set(memberRef(uid), { pairId: uid });
@@ -61,7 +68,7 @@ export function connectCloud({ config, emulator }) {
       const email = loginAddress(login);
       if (email === auth.currentUser?.email?.toLowerCase()) throw new Error('Укажи логин партнёра.');
       const code = newInviteCode();
-      return runTransaction(db, async tx => {
+      return write(async tx => {
         const pair = (await tx.get(pairRef(pairId))).data();
         if (!pair || pair.partner !== null) throw new Error('Партнёр уже подключён.');
         if (pair.invite) tx.delete(inviteRef(pair.invite));
@@ -71,7 +78,7 @@ export function connectCloud({ config, emulator }) {
       });
     },
     revokeInvite(pairId) {
-      return runTransaction(db, async tx => {
+      return write(async tx => {
         const pair = (await tx.get(pairRef(pairId))).data();
         if (!pair?.invite) return;
         tx.delete(inviteRef(pair.invite));
@@ -83,7 +90,7 @@ export function connectCloud({ config, emulator }) {
       return snapshot.exists() ? snapshot.data() : null;
     },
     joinPair(uid, code) {
-      return runTransaction(db, async tx => {
+      return write(async tx => {
         const membership = await tx.get(memberRef(uid));
         if (membership.exists()) return membership.data().pairId;
         const invitation = (await tx.get(inviteRef(code))).data();
@@ -97,14 +104,60 @@ export function connectCloud({ config, emulator }) {
     },
     watchPair: (pairId, next, error) => record(pairRef(pairId), next, error),
     watchWidget: (pairId, next, error) => record(widgetRef(pairId), next, error, data => ({ widget: decodeWidget(data.payload), revision: data.revision })),
-    saveWidget(pairId, widget, expectedRevision) {
-      const payload = encodeWidget(widget);
-      return runTransaction(db, async tx => {
-        const current = (await tx.get(widgetRef(pairId))).data();
-        if (!current || current.revision !== expectedRevision) {
-          throw new Error('Виджет уже обновлён на другом устройстве. Скачай копию своего черновика перед тем, как открыть настройки заново.');
+    saveWidget(pairId, widget, base) {
+      const ref = widgetRef(pairId);
+      return write(async tx => {
+        const current = (await tx.get(ref)).data();
+        if (!current) throw new Error('Виджет недоступен.');
+        let next = widget;
+        if (current.revision !== base.revision) {
+          const remote = decodeWidget(current.payload);
+          const merged = mergeWidget(base.widget, widget, remote);
+          if (merged.conflicts.length) return { ...merged, remote, revision: current.revision };
+          next = merged.widget;
         }
-        tx.update(widgetRef(pairId), { payload, revision: expectedRevision + 1 });
+        const revision = current.revision + 1;
+        // Apply +1 on the server. On a race, the transaction's read precondition
+        // triggers a retry and a fresh merge without a rule rejecting the stale counter.
+        tx.update(ref, { payload: encodeWidget(next), revision: increment(1) });
+        return { widget: next, revision };
+      });
+    },
+    watchMoments(pairId, next, error) {
+      return onSnapshot(moments(pairId), snapshot => {
+        next(snapshot.docs.map(item => ({ ...item.data(), id: item.id })));
+      }, error);
+    },
+    saveMoment(pairId, original, fields) {
+      const data = momentFields(fields);
+      const author = auth.currentUser.uid;
+      const ref = original ? doc(moments(pairId), original.id) : doc(moments(pairId));
+      return write(async tx => {
+        if (!original) {
+          tx.set(ref, { ...data, author, ownerHeart: false, partnerHeart: false, revision: 1 });
+          return;
+        }
+        const current = (await tx.get(ref)).data();
+        if (current?.revision !== original.revision) throw new Error('Событие изменилось. Открой его заново.');
+        tx.update(ref, { ...data, revision: increment(1) });
+      });
+    },
+    deleteMoment(pairId, original) {
+      const ref = doc(moments(pairId), original.id);
+      return write(async tx => {
+        const current = (await tx.get(ref)).data();
+        if (!current) return;
+        if (current.revision !== original.revision) throw new Error('Событие изменилось. Открой его заново.');
+        tx.delete(ref);
+      });
+    },
+    toggleHeart(pairId, id) {
+      const ref = doc(moments(pairId), id);
+      const key = auth.currentUser.uid === pairId ? 'ownerHeart' : 'partnerHeart';
+      return write(async tx => {
+        const row = (await tx.get(ref)).data();
+        if (!row) throw new Error('Событие уже удалено.');
+        tx.update(ref, { [key]: !row[key] });
       });
     },
   };

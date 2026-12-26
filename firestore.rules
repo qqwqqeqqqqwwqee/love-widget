@@ -60,6 +60,30 @@ service cloud.firestore {
         && data.revision is int && data.revision > 0;
     }
 
+    function calendarDay(day) {
+      // timestamp.date also rejects impossible days, including 29 February in common years.
+      let parts = day.split('-');
+      return day.matches('^(19[0-9]{2}|[2-9][0-9]{3})-[0-9]{2}-[0-9]{2}$')
+        && timestamp.date(int(parts[0]), int(parts[1]), int(parts[2])).day() == int(parts[2]);
+    }
+
+    function validMoment(data) {
+      return data.keys().hasOnly(['author', 'date', 'title', 'note', 'ownerHeart', 'partnerHeart', 'revision'])
+        && data.author is string && data.date is string && calendarDay(data.date)
+        && data.title is string && data.title.size() <= 80 && data.title.trim().size() > 0
+        && data.note is string && data.note.size() <= 500
+        && data.ownerHeart is bool && data.partnerHeart is bool
+        && data.revision is int && data.revision > 0;
+    }
+
+    function editMoment(pair, before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return (uid() == before.author && changed.hasOnly(['date', 'title', 'note', 'revision'])
+          && after.revision == before.revision + 1)
+        || (uid() == pair.owner && changed.hasOnly(['ownerHeart']))
+        || (uid() == pair.partner && changed.hasOnly(['partnerHeart']));
+    }
+
     function validInvite(data) {
       return data.keys().hasOnly(['pairId', 'email']) && validId(data.pairId)
         && data.email is string && data.email.size() <= 254 && data.email == data.email.lower()
@@ -104,8 +128,19 @@ service cloud.firestore {
         allow get: if activeAccount() && belongsTo(get(pairDoc(pairId)).data);
         allow create: if activeAccount() && !exists(pairDoc(pairId)) && getAfter(pairDoc(pairId)).data.owner == uid()
           && validWidget(request.resource.data) && request.resource.data.revision == 1;
-        allow update: if activeAccount() && get(pairDoc(pairId)).data.owner == uid()
+        allow update: if activeAccount() && belongsTo(get(pairDoc(pairId)).data)
           && validWidget(request.resource.data) && request.resource.data.revision == resource.data.revision + 1;
+      }
+
+      match /moments/{momentId} {
+        function member() { return activeAccount() && belongsTo(get(pairDoc(pairId)).data); }
+        allow read: if member();
+        allow create: if member() && validMoment(request.resource.data)
+          && request.resource.data.author == uid() && request.resource.data.revision == 1
+          && !request.resource.data.ownerHeart && !request.resource.data.partnerHeart;
+        allow update: if member() && validMoment(request.resource.data)
+          && editMoment(get(pairDoc(pairId)).data, resource.data, request.resource.data);
+        allow delete: if member() && resource.data.author == uid();
       }
     }
 

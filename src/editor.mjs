@@ -1,6 +1,6 @@
 import { dateFields, startFromDate, startFromDuration } from './time.mjs';
 import { createWidget, normalizeWebPhoto, PHOTO_KEYS, THEMES, themeColors } from './widget.mjs';
-import { decodeWidget, encodeWidget, MAX_WIDGET_BYTES } from './sync.mjs';
+import { decodeWidget, encodeWidget, MAX_WIDGET_BYTES, mergeWidget } from './sync.mjs?v=shared-1';
 import { optimizeUpload } from './photos.mjs';
 import { showPhoto } from './view.mjs';
 
@@ -25,7 +25,7 @@ const textFields = [
 ];
 const colorFields = [...editor.querySelectorAll('[data-color]')];
 const blockFields = [...editor.querySelectorAll('[data-block]')];
-const photoTitles = { first: 'Твой аватар', second: 'Аватар партнёра', cover: 'Общее фото' };
+const photoTitles = { first: 'Первый аватар', second: 'Второй аватар', cover: 'Общее фото' };
 const themeButtons = new Map();
 const photoSlots = new Map();
 const saveButton = byId('save-widget');
@@ -37,14 +37,15 @@ let startMode = 'date';
 let durationPending = false;
 let onPreview;
 let onSave;
-let baseRevision = 0;
+let base;
+let conflict;
 let editSession = 0;
 let edits = 0;
-let committedEdits = 0;
 let saving = false;
 
 function changed() {
   ++edits;
+  if (conflict) clearConflict();
   if (!saving) saveStatus.textContent = 'Есть несохранённые изменения';
   onPreview(draft);
 }
@@ -54,6 +55,7 @@ function setEditor(open) {
   editor.hidden = !editorOpen;
   workspace.dataset.editor = editorOpen ? 'open' : 'closed';
   delete workspace.dataset.preview;
+  byId('back-editor').hidden = true;
   settingsButton.setAttribute('aria-expanded', String(editorOpen));
 }
 
@@ -78,13 +80,14 @@ function startError(message) {
 }
 
 function selectStartMode(mode) {
+  if (mode === 'date' && startMode !== mode) syncDate();
   startMode = mode;
   const useDate = mode === 'date';
   byId('date-fields').hidden = !useDate;
   durationForm.hidden = useDate;
   editor.querySelector(`input[name="start-mode"][value="${mode}"]`).checked = true;
   startError('');
-  byId('start-hint').textContent = useDate ? 'Будем считать время с этого дня.' : 'Продолжим отсчёт с введённого времени.';
+  byId('start-hint').textContent = useDate ? `Часовой пояс — ${draft.zone}. Без времени считаем с полуночи.` : 'Продолжим отсчёт с введённого времени.';
 }
 
 function syncDate() {
@@ -243,21 +246,27 @@ function restoreEditor() {
   for (const [id, key] of Object.entries(selectors)) byId(id).value = draft[key];
   for (const input of blockFields) input.checked = draft.blocks[input.dataset.block];
   syncColors();
-  for (const key of PHOTO_KEYS) refreshPhoto(key);
+  for (const key of PHOTO_KEYS) {
+    const slot = photoSlots.get(key);
+    ++slot.revision;
+    slot.busy = false;
+    photoMessage(slot, '');
+    refreshPhoto(key);
+  }
+  updateCount();
 }
 
 export function resetEditor() {
   ++editSession;
   draft = createWidget();
-  edits = committedEdits = 0;
+  base = null;
+  edits = 0;
+  clearConflict();
+  editor.inert = false;
   saving = false;
   saveButton.disabled = false;
   saveStatus.textContent = '';
-  for (const slot of photoSlots.values()) {
-    ++slot.revision;
-    slot.busy = false;
-    photoMessage(slot, '');
-  }
+  for (const section of editor.querySelectorAll('details')) section.open = false;
   restoreEditor();
   setEditor(false);
 }
@@ -265,9 +274,10 @@ export function resetEditor() {
 export function showEditor(widget, revision, importing = false) {
   if (!editorOpen) {
     draft = structuredClone(widget);
-    baseRevision = revision;
+    base = { widget, revision };
     restoreEditor();
     switchTab('couple');
+    saveStatus.textContent = revision ? '' : 'Укажи дату или введи время вместе.';
   }
   setEditor(true);
   tabs.find(tab => tab.getAttribute('aria-selected') === 'true').focus({ preventScroll: true });
@@ -278,16 +288,62 @@ export function showEditor(widget, revision, importing = false) {
 }
 
 export function unsavedEditorChanges() {
-  return editorOpen && (edits !== committedEdits || (startMode === 'duration' && durationPending));
+  return editorOpen && (edits > 0 || !byId('start-error').hidden || (startMode === 'duration' && durationPending)
+    || [...photoSlots.values()].some(slot => slot.busy));
 }
+
+export function remoteUpdate(data) {
+  if (!editorOpen || saving || data.revision <= base.revision) return;
+  if (unsavedEditorChanges()) {
+    saveStatus.textContent = 'Виджет изменился. При сохранении сверим ваши правки.';
+    return;
+  }
+  base = data;
+  draft = structuredClone(data.widget);
+  restoreEditor();
+  onPreview(draft);
+  saveStatus.textContent = 'Загружены свежие изменения.';
+}
+
+function clearConflict() {
+  conflict = null;
+  byId('editor-conflict').hidden = true;
+  byId('conflict-fields').textContent = '';
+}
+
+const fieldNames = {
+  'names.0': 'первое имя', 'names.1': 'второе имя', start: 'дата и время', theme: 'цвета',
+  title: 'заголовок', note: 'подпись', font: 'шрифт', shape: 'форма аватаров', density: 'плотность',
+  coverPosition: 'кадр обложки', format: 'формат счётчика', clock: 'часы',
+  'photos.first': 'первый аватар', 'photos.second': 'второй аватар', 'photos.cover': 'обложка',
+};
+
+function resolveConflict(useRemote) {
+  if (!conflict) return;
+  draft = useRemote ? mergeWidget(base.widget, conflict.remote, draft).widget : conflict.widget;
+  base = { widget: conflict.remote, revision: conflict.revision };
+  clearConflict();
+  restoreEditor();
+  changed();
+  saveStatus.textContent = 'Проверь результат и нажми «Сохранить».';
+}
+byId('accept-remote').addEventListener('click', () => resolveConflict(true));
+byId('keep-local').addEventListener('click', () => resolveConflict(false));
+
+function updateCount() {
+  byId('note-count').textContent = `${Array.from(byId('input-note').value).length} / 140`;
+}
+byId('input-note').addEventListener('input', updateCount);
 
 async function saveDraft() {
   if (saving || !editorOpen) return;
   const dateIssue = startMode === 'date' ? dateInputIssue() : '';
-  if (draft.start === null || dateIssue || !byId('start-error').hidden || (startMode === 'duration' && durationPending)) {
+  if (draft.start === null || draft.start > Date.now() || dateIssue || !byId('start-error').hidden || (startMode === 'duration' && durationPending)) {
     switchTab('couple', true);
-    if (dateIssue) startError(dateIssue);
+    if (draft.start > Date.now()) startError('Дата начала не может быть в будущем.');
+    else if (dateIssue) startError(dateIssue);
     else if (byId('start-error').hidden) startError(startMode === 'date' ? 'Укажи дату начала.' : 'Сначала примени длительность.');
+    (startMode === 'date' ? date : durationFields[0][1]).focus();
     return;
   }
   if ([...photoSlots.values()].some(slot => slot.busy)) {
@@ -297,20 +353,26 @@ async function saveDraft() {
     return;
   }
   const version = editSession;
-  const editCount = edits;
-  saving = saveButton.disabled = true;
+  saving = saveButton.disabled = editor.inert = true;
   saveStatus.textContent = 'Сохраняем…';
   try {
-    await onSave(structuredClone(draft), baseRevision);
-    if (version === editSession) {
-      ++baseRevision;
-      committedEdits = editCount;
-      saveStatus.textContent = edits === committedEdits ? 'Сохранено' : 'Есть несохранённые изменения';
+    const result = await onSave(structuredClone(draft), base);
+    if (version !== editSession) return;
+    if (result?.conflicts) {
+      conflict = result;
+      byId('conflict-fields').textContent = result.conflicts.map(key => fieldNames[key] || 'блоки').join(', ');
+      byId('editor-conflict').hidden = false;
+      saveStatus.textContent = '';
+      byId('editor-conflict').scrollIntoView({ block: 'nearest' });
+      return;
     }
+    resetEditor();
+    onPreview(null);
+    settingsButton.focus();
   } catch (error) {
     if (version === editSession) saveStatus.textContent = error.message;
   } finally {
-    if (version === editSession) saving = saveButton.disabled = false;
+    if (version === editSession) saving = saveButton.disabled = editor.inert = false;
   }
 }
 
@@ -336,7 +398,7 @@ async function uploadBackup(event) {
   try {
     if (file.size > MAX_WIDGET_BYTES) throw new Error('Размер файла виджета превышен.');
     const widget = decodeWidget(await file.text());
-    if (version !== editSession) return;
+    if (version !== editSession || saving) return;
     if (unsavedEditorChanges() && !window.confirm('Заменить несохранённые изменения резервной копией?')) return;
     draft = widget;
     restoreEditor();
@@ -355,9 +417,23 @@ byId('close-editor').addEventListener('click', () => {
 });
 byId('to-preview').addEventListener('click', () => {
   workspace.dataset.preview = 'true';
+  byId('back-editor').hidden = false;
   settingsButton.setAttribute('aria-expanded', 'false');
   settingsButton.focus();
   window.scrollTo(0, 0);
+});
+byId('back-editor').addEventListener('click', () => {
+  setEditor(true);
+  tabs.find(tab => tab.getAttribute('aria-selected') === 'true').focus();
+});
+byId('reset-changes').addEventListener('click', () => {
+  if (!base || !window.confirm('Вернуть настройки к исходному состоянию?')) return;
+  draft = structuredClone(base.widget);
+  edits = base.revision ? 0 : 1;
+  clearConflict();
+  restoreEditor();
+  onPreview(draft);
+  saveStatus.textContent = 'Изменения отменены.';
 });
 
 for (const [index, tab] of tabs.entries()) {
